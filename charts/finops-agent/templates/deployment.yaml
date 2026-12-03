@@ -3,6 +3,10 @@ Copyright IBM, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
+{{- if and .Values.metrics.existingConfigMap .Values.metrics.existingSecret }}
+{{- fail "metrics.existingConfigMap and metrics.existingSecret cannot both be set" }}
+{{- end }}
+
 apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
 kind: Deployment
 metadata:
@@ -41,7 +45,9 @@ spec:
         {{- if .Values.podAnnotations }}
         {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" .) | nindent 8 }}
         {{- end }}
+        {{- if not (or .Values.metrics.existingConfigMap .Values.metrics.existingSecret) }}
         checksum/metrics-config-secret: {{ include (print .Template.BasePath "/metrics-configs-secret.yaml") . | sha256sum }}
+        {{- end }}
       labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
         app.kubernetes.io/part-of: finops-agent
         app.kubernetes.io/component: agent
@@ -481,9 +487,14 @@ spec:
           emptyDir: {}
         {{- end }}
         - name: metrics-config
+          {{- if .Values.metrics.existingConfigMap }}
+          configMap:
+            name: {{ .Values.metrics.existingConfigMap }}
+          {{- else }}
           secret:
             defaultMode: 420
-            secretName: {{ .Release.Name }}-metrics-config
+            secretName: {{ .Values.metrics.existingSecret | default (printf "%s-metrics-config" .Release.Name) }}
+          {{- end }}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" .) | nindent 8 }}
         {{- end }}

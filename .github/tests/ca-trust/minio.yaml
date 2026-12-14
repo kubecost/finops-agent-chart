@@ -13,22 +13,22 @@ spec:
   # handshake, so the bucket has to exist before the chart is installed.
   initContainers:
     - name: create-bucket
-      # RELEASE.2025-09-07T16-13-09Z = public.ecr.aws/c4c5x7w3/utils/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
-      image: public.ecr.aws/c4c5x7w3/utils/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+      image: docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
       command: ["mkdir", "-p", "/data/finops-ca-test"]
       volumeMounts:
         - name: data
           mountPath: /data
   containers:
     - name: minio
-      image: public.ecr.aws/c4c5x7w3/utils/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
-      # MinIO serves TLS when it finds public.crt/private.key in the certs dir; the secret's
-      # tls.crt/tls.key are renamed to those paths below.
-      args: ["server", "/data", "--certs-dir", "/certs"]
+      image: docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+      # RustFS serves TLS when it finds rustfs_cert.pem/rustfs_key.pem in the certs dir; the
+      # secret's tls.crt/tls.key are renamed to those paths below.
       env:
-        - name: MINIO_ROOT_USER
+        - name: RUSTFS_TLS_PATH
+          value: /certs
+        - name: RUSTFS_ACCESS_KEY
           value: minioadmin
-        - name: MINIO_ROOT_PASSWORD
+        - name: RUSTFS_SECRET_KEY
           value: minioadmin
       ports:
         - containerPort: 9000
@@ -50,9 +50,9 @@ spec:
         secretName: minio-tls
         items:
           - key: tls.crt
-            path: public.crt
+            path: rustfs_cert.pem
           - key: tls.key
-            path: private.key
+            path: rustfs_key.pem
     - name: data
       emptyDir: {}
 ---

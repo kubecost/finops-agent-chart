@@ -4,7 +4,7 @@ permissions:
 
 on:
   workflow_dispatch: {}
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
@@ -116,13 +116,18 @@ jobs:
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
 
       # Anonymous pulls from public.ecr.aws are rate limited and fail the MinIO fixture.
+      # Fork PRs get no OIDC token, so they skip the login and pull anonymously.
       - name: Configure AWS credentials for ECR Public
+        id: aws
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_ECR_PUBLIC_ROLE }}
           aws-region: us-east-1
 
       - name: Get ECR Public token
+        if: steps.aws.outcome == 'success'
         run: |
           token=$(aws ecr-public get-login-password --region us-east-1)
           echo "::add-mask::$token"

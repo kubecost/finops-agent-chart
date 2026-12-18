@@ -3,7 +3,8 @@ Copyright IBM, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if .Values.networkPolicy.enabled }}
+{{- /* (.Values.networkPolicy).enabled tolerates a release whose values predate networkPolicy, as with helm upgrade --reuse-values */}}
+{{- if (.Values.networkPolicy).enabled }}
 apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
 kind: NetworkPolicy
 metadata:

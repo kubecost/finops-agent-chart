@@ -10,8 +10,24 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Workflow expressions reach the scripts through the environment, never as script text.
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_REPO: ${{ github.repository }}
 
     steps:
+      # Whoever pushes the tag chooses its name, and the steps below use it in commands, a sed expression
+      # and a JSON payload. Accept only version tags, before the app token is generated.
+      - name: Validate tag name
+        run: |
+          set -euo pipefail
+          # vMAJOR.MINOR.PATCH with an optional prerelease suffix such as -rc.1
+          pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if ! [[ "$RELEASE_TAG" =~ $pattern ]]; then
+            echo "::error::The pushed tag is not a version tag such as v1.2.3 or v1.2.3-rc.1."
+            exit 1
+          fi
+
       - name: Generate app token
         id: generate-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -37,8 +53,8 @@ jobs:
 
       - name: Update chart version
         run: |
-          # Extract version from tag (remove 'v' prefix)
-          VERSION=${GITHUB_REF#refs/tags/v}
+          # Extract version from tag (remove 'v' prefix). The tag name was validated in the first step.
+          VERSION=${RELEASE_TAG#v}
           # Update Chart.yaml
           sed -i "s/^version: .*/version: $VERSION/" charts/finops-agent/Chart.yaml
 
@@ -65,7 +81,7 @@ jobs:
         if: steps.chart_changed.outputs.changed == 'true'
         run: |
           git add charts/finops-agent/Chart.yaml charts/finops-agent/Chart.lock
-          git commit -m "Update chart version to ${{ github.ref_name }}"
+          git commit -m "Update chart version to $RELEASE_TAG"
           git push origin main
 
       - name: Checkout gh-pages
@@ -87,7 +103,7 @@ jobs:
             cp gh-pages/index.yaml .cr-release-packages/
           fi
           # Merge new chart into index
-          helm repo index .cr-release-packages --url https://github.com/kubecost/finops-agent-chart/releases/download/${{ github.ref_name }} --merge .cr-release-packages/index.yaml
+          helm repo index .cr-release-packages --url "https://github.com/kubecost/finops-agent-chart/releases/download/${RELEASE_TAG}" --merge .cr-release-packages/index.yaml
 
       - name: Copy index
         run: |
@@ -97,7 +113,7 @@ jobs:
         run: |
           cd gh-pages
           git add index.yaml
-          git commit -m "Update chart index for ${{ github.ref_name }}"
+          git commit -m "Update chart index for $RELEASE_TAG"
           git push origin gh-pages
 
       - name: Create or Update Release
@@ -105,17 +121,17 @@ jobs:
           GH_TOKEN: ${{ steps.generate-app-token.outputs.token }}
         run: |
           # Check if release exists
-          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "Release ${{ github.ref_name }} exists, uploading chart package..."
-            gh release upload "${{ github.ref_name }}" .cr-release-packages/*.tgz \
-              --repo "${{ github.repository }}" \
+          if gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists, uploading chart package..."
+            gh release upload "$RELEASE_TAG" .cr-release-packages/*.tgz \
+              --repo "$RELEASE_REPO" \
               --clobber  # Replace existing assets if present (enables idempotency)
           else
-            echo "Creating release ${{ github.ref_name }} with chart package..."
-            gh release create "${{ github.ref_name }}" \
+            echo "Creating release $RELEASE_TAG with chart package..."
+            gh release create "$RELEASE_TAG" \
               .cr-release-packages/*.tgz \
-              --repo "${{ github.repository }}" \
-              --title "${{ github.ref_name }}" \
+              --repo "$RELEASE_REPO" \
+              --title "$RELEASE_TAG" \
               --generate-notes
           fi
 
@@ -123,6 +139,7 @@ jobs:
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook-type: webhook-trigger
+          # The tag name was validated in the first step, so it cannot break out of these JSON strings.
           payload: |
             {
               "workflow": "${{github.workflow}}",

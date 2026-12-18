@@ -179,6 +179,36 @@ This chart allows you to set your custom affinity using the `affinity` parameter
 
 As an alternative, you can use of the preset configurations for pod affinity, pod anti-affinity, and node affinity available at the [bitnami/common](https://github.com/bitnami/charts/tree/main/bitnami/common#affinities) chart. To do so, set the `podAffinityPreset`, `podAntiAffinityPreset`, or `nodeAffinityPreset` parameters.
 
+### Kubelet access for node stats
+
+The agent reads node stats (`/stats/summary`) from the kubelet on every node. For each node it first calls the kubelet directly, at the address the node reports. If that fails, it goes through the API server proxy (`/api/v1/nodes/<node>/proxy/stats/summary`). By default it sends its own ServiceAccount token on both, so every kubelet receives a token that carries all of the agent's permissions. While `rbac.clusterRole.allowKubeProxy` is `true` (the default), those include `nodes/proxy`, which the proxy fallback needs and which reaches the whole kubelet API.
+
+Two configurations keep the agent's own token away from kubelets:
+
+1. **Direct requests with a stats-only token.** Set `agent.nodes.kubeletStatsToken.enabled: true` and `rbac.clusterRole.allowKubeProxy: false`. Kubelets receive a token that can only read node stats, and the agent's ServiceAccount loses `nodes/proxy`. There is no proxy fallback, so some nodes report no stats: nodes whose kubelet serving certificate the agent cannot verify against the cluster CA (for example self-signed certificates), and EKS Fargate nodes, which the agent only reaches through the proxy.
+2. **API server proxy only.** Set `agent.cloudability.forceKubeProxy: true` and keep `rbac.clusterRole.allowKubeProxy: true`. The agent never calls a kubelet directly, so it sends no token to any kubelet. The agent's ServiceAccount keeps `nodes/proxy`, and every stats request goes through the API server. The chart passes `forceKubeProxy` to the agent only when `agent.cloudability.enabled` is `true`. Without Cloudability, set the variable through `extraEnvVars`:
+
+   ```yaml
+   extraEnvVars:
+     - name: CLOUDABILITY_FORCE_KUBE_PROXY
+       value: "true"
+   ```
+
+The default keeps both the direct request and the proxy fallback, because clusters with self-signed kubelet serving certificates depend on the fallback.
+
+#### The stats-only token
+
+`agent.nodes.kubeletStatsToken.enabled: true` creates:
+
+- a ServiceAccount `<fullname>-kubelet-stats`, which no pod runs as;
+- a ClusterRole and ClusterRoleBinding that grant it only `get` on `nodes/stats`. They follow `rbac.create` and `rbac.clusterRole.create`; if you manage RBAC yourself, grant that permission to the ServiceAccount;
+- a Secret `<fullname>-kubelet-stats-token` of type `kubernetes.io/service-account-token`, which the control plane fills with a token for that ServiceAccount.
+
+The chart mounts the token read-only into the agent container and sets `CLOUDABILITY_KUBELET_TOKEN_FILE` to its path. The agent sends it on direct kubelet requests only. API server requests, including the proxy fallback, keep using the agent's own token.
+
+- **Trade-off.** The token is long-lived: it does not expire and stays valid until the Secret is deleted. In return, a kubelet that receives it can only use it to read node stats. Short-lived tokens from the TokenRequest API would avoid the long-lived Secret, but the agent would need `create` on `serviceaccounts/token` and code to request and renew them. That is a possible follow-up and is not part of this chart.
+- **Agent version.** Only agent versions that read `CLOUDABILITY_KUBELET_TOKEN_FILE` use the token. Older versions, including v1.0.35, ignore it and keep sending their own ServiceAccount token to kubelets. With those versions, the first configuration above still removes `nodes/proxy`, but kubelets still receive the agent's own token.
+
 ## Persistence
 
 Pending Cloudability uploads can be persisted using a PVC, so they survive restarts until uploaded. No Kubecost data is stored locally. It is not enabled by default. You can enable it by setting the `persistence.enabled` parameter to `true`.
@@ -270,6 +300,7 @@ The liveness probe (`livenessProbe.enabled`, on by default) calls the agent's `/
 | `agent.collectorDataSource.collectNamespaceAnnotations` | Collect namespace annotations.                                                                                                                                                             | `false`                                        |
 | `agent.exporter.emissionInterval`                    | A duration string of how often the core agent exporter will emit new data snapshots to the enabled emitters.                                                                               | `1m`                                           |
 | `agent.nodes.concurrentPollers`                      | The number of concurrent node pollers used when collecting node stats. When empty, the agent's built-in default is used.                                                                   | `""`                                           |
+| `agent.nodes.kubeletStatsToken.enabled`             | Create a ServiceAccount that can only `get` `nodes/stats`, with a long-lived token Secret, and have the agent send that token on direct kubelet requests instead of its own ServiceAccount token. Needs an agent version that reads `CLOUDABILITY_KUBELET_TOKEN_FILE`; older versions, including v1.0.35, ignore it. See [Kubelet access for node stats](#kubelet-access-for-node-stats). | `false`                                        |
 | `command`                                            | Override default container command (useful when using custom images)                                                                                                                       | `[]`                                           |
 | `args`                                               | Override default container args (useful when using custom images)                                                                                                                          | `[]`                                           |
 | `extraEnvVars`                                       | Array with extra environment variables to add to the FinOps Agent container                                                                                                                | `[]`                                           |
@@ -355,7 +386,7 @@ The liveness probe (`livenessProbe.enabled`, on by default) calls the agent's `/
 | `agent.cloudability.outboundProxy`                   | The URL of an outbound HTTP/HTTPS proxy for the agent to use (eg: <http://x.x.x.x:8080>). The URL must contain the scheme prefix (http:// or https://)                                       | `""`                                           | No       |
 | `agent.cloudability.outboundProxyAuth`               | Basic Authentication credentials to be used with the defined outbound proxy. If your outbound proxy requires basic authentication credentials can be defined in the form username:password | `""`                                           | No       |
 | `agent.cloudability.useProxyForGettingUploadURLonly` | When true, the cloudability client will only use the proxy for clusters/upload and frontdoor apikey login                                                                                  | `false`                                        | No       |
-| `agent.cloudability.forceKubeProxy`                  | When true, the cloudability client will only use the proxy to read node data                                                                                                               | `false`                                        | No       |
+| `agent.cloudability.forceKubeProxy`                  | When true, the agent reads node stats only through the API server proxy and never calls a kubelet directly. Needs `rbac.clusterRole.allowKubeProxy`. The chart passes it to the agent only when `agent.cloudability.enabled` is true. See [Kubelet access for node stats](#kubelet-access-for-node-stats). | `false`                                        | No       |
 | `agent.cloudability.customS3UploadBucket`            | S3 bucket for custom uploading agent                                                                                                                                                       | `""`                                           | No       |
 | `agent.cloudability.customS3UploadRegion`            | S3 region for custom uploading agent                                                                                                                                                       | `""`                                           | No       |
 | `agent.cloudability.customAzureBlobContainerName`    | Azure blob name for custom uploading agent                                                                                                                                                 | `""`                                           | No       |
@@ -420,7 +451,7 @@ The liveness probe (`livenessProbe.enabled`, on by default) calls the agent's `/
 | `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                                                                                              | `{}`    |
 | `rbac.create`                                 | Whether to create & use RBAC resources or not                                                                                                     | `true`  |
 | `rbac.clusterRole.create`                     | Whether to create & use ClusterRole resources or not                                                                                              | `true`  |
-| `rbac.clusterRole.allowKubeProxy`                    | Controls if the clusterRole has the permission to use nodes/proxy.                                                                               | `true`                                           |
+| `rbac.clusterRole.allowKubeProxy`                    | Controls if the ClusterRole has the permission to use `nodes/proxy`. The agent needs it to read node stats through the API server proxy, which it falls back to when a direct kubelet request fails, and uses exclusively with `agent.cloudability.forceKubeProxy`. `nodes/proxy` reaches the whole kubelet API, not only stats. See [Kubelet access for node stats](#kubelet-access-for-node-stats). | `true`                                           |
 | `localStoreEnabled`                           | this values is only used by the Kubecost main chart, it must be set to false for the FinOps Agent to work when deployed by the FinOps Agent chart | `false` |
 | `extraObjects`                                | Additional custom objects to deploy with the chart                                                                                                | `[]`    |
 

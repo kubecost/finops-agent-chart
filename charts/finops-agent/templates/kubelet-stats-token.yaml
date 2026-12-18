@@ -1,0 +1,75 @@
+{{- /*
+Copyright IBM, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- /*
+A token that can only read kubelet stats, for the agent to send on direct kubelet requests in place of
+its own ServiceAccount token (agent.nodes.kubeletStatsToken). The agent mounts it from the Secret below;
+see deployment.yaml. The ClusterRole and ClusterRoleBinding follow rbac.create and rbac.clusterRole.create
+like the rest of the chart's RBAC.
+*/}}
+{{- if .Values.agent.nodes.kubeletStatsToken.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "finops-agent.kubeletStatsToken.name" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+# No pod runs as this ServiceAccount. It only identifies the token in the Secret below.
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "finops-agent.kubeletStatsToken.secretName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- $tokenAnnotations := dict "kubernetes.io/service-account.name" (include "finops-agent.kubeletStatsToken.name" .) }}
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list $tokenAnnotations .Values.commonAnnotations) "context" .) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" .) | nindent 4 }}
+# The control plane adds the token to this Secret. It does not expire; deleting the Secret revokes it.
+type: kubernetes.io/service-account-token
+{{- if and .Values.rbac.create .Values.rbac.clusterRole.create }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRole
+metadata:
+  name: {{ include "finops-agent.kubeletStatsToken.name" . }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list .Values.commonAnnotations) "context" .) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" .) | nindent 4 }}
+rules:
+  # The kubelet authorizes GET /stats/* as get on nodes/stats. Nothing else.
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "finops-agent.kubeletStatsToken.name" . }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list .Values.commonAnnotations) "context" .) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" .) | nindent 4 }}
+roleRef:
+  kind: ClusterRole
+  name: {{ include "finops-agent.kubeletStatsToken.name" . }}
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "finops-agent.kubeletStatsToken.name" . }}
+    namespace: {{ include "common.names.namespace" . }}
+{{- end }}
+{{- end }}

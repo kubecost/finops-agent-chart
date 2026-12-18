@@ -45,6 +45,29 @@ Create the name of the ServiceAccount to use
 {{- end -}}
 
 {{/*
+Name of the kubelet stats ServiceAccount, ClusterRole and ClusterRoleBinding (agent.nodes.kubeletStatsToken).
+The fullname is shortened first so that the suffix survives the 63 character limit and the name
+cannot equal the agent's own ServiceAccount name.
+*/}}
+{{- define "finops-agent.kubeletStatsToken.name" -}}
+{{- printf "%s-kubelet-stats" (include "common.names.fullname" . | trunc 49 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/*
+Name of the kubelet stats token Secret
+*/}}
+{{- define "finops-agent.kubeletStatsToken.secretName" -}}
+{{- printf "%s-kubelet-stats-token" (include "common.names.fullname" . | trunc 43 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/*
+Directory the kubelet stats token is mounted in. The agent reads the file "token" in it.
+*/}}
+{{- define "finops-agent.kubeletStatsToken.mountPath" -}}
+/var/run/secrets/finops-agent/kubelet-stats
+{{- end -}}
+
+{{/*
 Check if the cluster is running on GCP and provide appropriate warnings
 */}}
 {{- define "finops-agent.gcpCheck" -}}

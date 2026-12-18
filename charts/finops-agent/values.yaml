@@ -592,6 +592,35 @@ service:
   ##
   annotations: {}
 
+## @section Network Policy parameters
+
+## NetworkPolicy for the FinOps Agent pod
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Create a NetworkPolicy that allows ingress to the agent's HTTP port (`containerPorts.http`) only from `networkPolicy.ingressFrom`. Egress is not restricted.
+  ##
+  enabled: false
+  ## @param networkPolicy.ingressFrom NetworkPolicy peers (`podSelector`, `namespaceSelector`, `ipBlock`) allowed to reach the agent's HTTP port, such as Prometheus. When empty, the policy allows no ingress. The value is evaluated as a template.
+  ## Kubelet probes come from the pod's own node, and Kubernetes does not let a NetworkPolicy block that
+  ## traffic. Some CNIs enforce policy on it anyway; on those, add the node CIDR as an ipBlock, or the
+  ## probes fail and the agent is restarted.
+  ## The agent's scrape of its own metrics on localhost:9003 is not affected.
+  ## No other port gets an ingress rule, including extraContainerPorts and sidecar ports. Policies are
+  ## additive, so open other ports with your own NetworkPolicy, for example through extraObjects.
+  ## e.g:
+  ## ingressFrom:
+  ##   - namespaceSelector:
+  ##       matchLabels:
+  ##         kubernetes.io/metadata.name: monitoring
+  ##     podSelector:
+  ##       matchLabels:
+  ##         app.kubernetes.io/name: prometheus
+  ##   - ipBlock:
+  ##       cidr: 10.0.0.0/16
+  ##
+  ingressFrom: []
+
 ## @section Metrics parameters
 
 ## Prometheus metrics

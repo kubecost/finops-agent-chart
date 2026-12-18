@@ -197,7 +197,7 @@ logLevel: "info"
 ## @param agent.cloudability.uploadRegion The upload region for the cloudability data source
 ## @param agent.cloudability.httpsClientTimeout Amount (in seconds) of time the http client has before timing out requests. Might need to be increased to clusters with large payloads.
 ## @param agent.cloudability.uploadRetryCount Number of attempts the agent will retry to upload a payload
-## @param agent.cloudability.outboundProxyInsecure When true, does not verify certificates when making TLS connections.
+## @param agent.cloudability.outboundProxyInsecure Deprecated, use `global.updateCaTrust` instead to make the agent trust the CA of an outbound proxy. When true, does not verify certificates on TLS connections made through the outbound proxy. Requests that do not go through the proxy are always verified, such as the direct upload to S3 when `useProxyForGettingUploadURLonly` is true. If a device on that direct path presents a certificate from a CA the agent does not trust, trust that CA with `global.updateCaTrust` or send all requests through the proxy.
 ## @param agent.cloudability.parseMetricData When true, core files will be parsed and non-relevant data will be removed prior to upload.
 ## @param agent.cloudability.emissionInterval A duration string of how often samples are emitted to the cloudability uploader
 ## @param agent.cloudability.outboundProxy The URL of an outbound HTTP/HTTPS proxy for the agent to use (eg: http://x.x.x.x:8080). The URL must contain the scheme prefix (http:// or https://)
@@ -258,6 +258,8 @@ agent:
     uploadRegion: us
     httpsClientTimeout: 60
     uploadRetryCount: 5
+    # Deprecated: use global.updateCaTrust to make the agent trust the CA of an outbound proxy.
+    # It applies only to requests sent through outboundProxy. Direct requests are always verified.
     outboundProxyInsecure: false
     parseMetricData: false
     outboundProxy: ""

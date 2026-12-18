@@ -52,11 +52,6 @@ rules:
   - apiGroups: [""]
     resources: ["namespaces", "nodes", "pods", "services", "persistentvolumeclaims", "persistentvolumes", "replicationcontrollers", "nodes/metrics", "nodes/stats", "resourcequotas"]
     verbs: ["get", "list", "watch"]
-  {{- if and ((.Values.external).nodeLabels).configMapName ((.Values.external).nodeLabels).namespace }}
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "list", "watch"]
-  {{- end }}
   {{- if .Values.rbac.clusterRole.allowKubeProxy }}
   - apiGroups: [""]
     resources: ["nodes/proxy"]
@@ -92,5 +87,50 @@ subjects:
   - kind: ServiceAccount
     name: {{ template "finops-agent.serviceAccountName" . }}
     namespace: {{ include "common.names.namespace" . }}
+{{- /*
+ConfigMap access for external node labels in another namespace. It is gated by rbac.clusterRole.create, like
+the cluster-wide rule it replaces, so installs that manage their own cluster RBAC see no new object. A ConfigMap
+in the agent's own namespace is already covered by the Role above.
+*/}}
+{{- $nodeLabels := default (dict) (.Values.external).nodeLabels }}
+{{- $nodeLabelsNamespace := toString (default "" $nodeLabels.namespace) }}
+{{- if and $nodeLabels.configMapName $nodeLabelsNamespace (ne $nodeLabelsNamespace (include "common.names.namespace" .)) }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: Role
+metadata:
+  name: {{ printf "%s-external-node-labels" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $nodeLabelsNamespace | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list .Values.commonAnnotations) "context" .) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" .) | nindent 4 }}
+rules:
+  # The agent lists and watches every ConfigMap in this namespace and then picks
+  # external.nodeLabels.configMapName, so resourceNames cannot narrow this rule.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-external-node-labels" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $nodeLabelsNamespace | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/part-of: finops-agent
+    app.kubernetes.io/component: rbac
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list .Values.commonAnnotations) "context" . ) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" .) | nindent 4 }}
+roleRef:
+  kind: Role
+  name: {{ printf "%s-external-node-labels" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+  - kind: ServiceAccount
+    name: {{ template "finops-agent.serviceAccountName" . }}
+    namespace: {{ include "common.names.namespace" . }}
+{{- end }}
 {{- end }}
 {{- end }}

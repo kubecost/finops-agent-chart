@@ -778,7 +778,16 @@ extraObjects: []
 # Fields:
 #   configMapName - name of the ConfigMap to read.
 #   namespace     - namespace of the ConfigMap. Defaults to the agent's
-#                   own namespace if left empty.
+#                   own namespace if left empty. The agent lists and
+#                   watches every ConfigMap in this namespace, so it
+#                   needs get, list and watch on ConfigMaps there. For a
+#                   namespace other than the agent's own, the chart
+#                   grants this with a Role and RoleBinding in that
+#                   namespace, which must exist when the chart is
+#                   installed or upgraded. They are created only when
+#                   rbac.create and rbac.clusterRole.create are both
+#                   true. Otherwise, grant the access yourself: without
+#                   it the agent does not finish starting.
 #   key           - Optional. The ConfigMap data key containing the YAML
 #                   document. Required only for block-scalar ConfigMaps.
 #   route         - Optional. Dot-separated path to the labels map within

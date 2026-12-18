@@ -178,7 +178,7 @@ extraEnvVars:
 `external.nodeLabels` points the agent at a ConfigMap of extra node labels (see `values.yaml` for the supported formats). The agent lists and watches every ConfigMap in that ConfigMap's namespace, so it needs `get`, `list` and `watch` on ConfigMaps there. The permission cannot be narrowed to one ConfigMap name.
 
 - If `external.nodeLabels.namespace` is empty or is the release namespace, the chart's namespaced Role already grants this.
-- For another namespace, the chart creates a Role and RoleBinding in that namespace, only when `rbac.create` and `rbac.clusterRole.create` are both `true`. Earlier chart versions added cluster-wide ConfigMap access to the ClusterRole under the same condition.
+- For another namespace, the chart creates a Role and RoleBinding in that namespace, only when `rbac.create` and `rbac.clusterRole.create` are both `true`. The namespace must already exist when the chart is installed or upgraded. Earlier chart versions added cluster-wide ConfigMap access to the ClusterRole under the same condition and did not need the namespace to exist.
 - With `rbac.clusterRole.create: false`, the chart creates neither, so grant the agent's ServiceAccount `get`, `list` and `watch` on ConfigMaps in that namespace yourself. Without them, the agent does not finish starting.
 
 ### Setting Pod's affinity

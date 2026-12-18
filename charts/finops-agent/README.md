@@ -163,6 +163,27 @@ The chart can deploy `ServiceMonitor` objects for integration with Prometheus Op
 no matches for kind "ServiceMonitor" in version "monitoring.coreos.com/v1"
 ```
 
+### Restricting ingress with a NetworkPolicy
+
+Set `networkPolicy.enabled` to `true` to create a NetworkPolicy for the agent pod. It allows ingress only to the agent's HTTP port (`containerPorts.http`, 9003), and only from the peers listed in `networkPolicy.ingressFrom`. With an empty list it allows no ingress. It does not restrict egress.
+
+```yaml
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    # Prometheus, if it scrapes the agent (metrics.enabled or metrics.serviceMonitor.enabled)
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+```
+
+- **Probes.** Kubelet probes come from the pod's own node. Kubernetes does not let a NetworkPolicy block that traffic, so probes normally keep working. Some CNIs enforce policy on it anyway. On those, add the node CIDR to `networkPolicy.ingressFrom` (for example `- ipBlock: {cidr: 10.0.0.0/16}`), or the probes fail and the agent is restarted.
+- **Self-scrape.** The agent scrapes its own metrics on `localhost:9003`. That traffic stays inside the pod and is not affected.
+- **Other ports.** No other port gets an ingress rule, including `extraContainerPorts` and ports of `sidecars`. NetworkPolicies are additive, so you can open them with a policy of your own, for example through `extraObjects`.
+
 ### Adding extra environment variables
 
 In case you want to add extra environment variables, you can use the `extraEnvVars` property.
@@ -380,6 +401,13 @@ The liveness probe (`livenessProbe.enabled`, on by default) calls the agent's `/
 | `service.clusterIP`   | The FinOps Agent service Cluster IP                        | `""`        |
 | `service.extraPorts`  | Extra port to expose on the FinOps Agent service           | `[]`        |
 | `service.annotations` | Additional custom annotations for the FinOps Agent service | `{}`        |
+
+### Network Policy parameters
+
+| Name                        | Description                                                                                                                                                                         | Value   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `networkPolicy.enabled`     | Create a NetworkPolicy that allows ingress to the agent's HTTP port (`containerPorts.http`) only from `networkPolicy.ingressFrom`. Egress is not restricted.                        | `false` |
+| `networkPolicy.ingressFrom` | NetworkPolicy peers (`podSelector`, `namespaceSelector`, `ipBlock`) allowed to reach the agent's HTTP port, such as Prometheus. When empty, the policy allows no ingress. The value is evaluated as a template. | `[]`    |
 
 ### Metrics parameters
 

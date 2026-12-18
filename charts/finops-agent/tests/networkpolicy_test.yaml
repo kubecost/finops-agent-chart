@@ -1,0 +1,127 @@
+suite: networkPolicy
+# deployment.yaml is rendered too, to check the policy selects the agent pod and opens its HTTP
+# port. It computes checksum annotations by including the two secret templates, so those are
+# listed as well.
+templates:
+  - networkpolicy.yaml
+  - deployment.yaml
+  - metrics-configs-secret.yaml
+  - csp-api-key-secret.yaml
+release:
+  name: finops
+  namespace: agent-ns
+set:
+  global.clusterId: ci
+tests:
+  - it: is not rendered by default
+    template: networkpolicy.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # An upgrade that reuses the values of a release made before this chart version has no networkPolicy key.
+  - it: renders nothing when networkPolicy is missing from the values
+    template: networkpolicy.yaml
+    set:
+      networkPolicy: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: allows no ingress when enabled without sources, and leaves egress alone
+    template: networkpolicy.yaml
+    set:
+      networkPolicy.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.namespace
+          value: agent-ns
+      - equal:
+          path: spec.policyTypes
+          value:
+            - Ingress
+      - equal:
+          path: spec.ingress
+          value: []
+      - notExists:
+          path: spec.egress
+
+  - it: selects the agent pod
+    set:
+      networkPolicy.enabled: true
+      commonLabels:
+        team: finops
+      podLabels:
+        extra: "yes"
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/instance: finops
+            app.kubernetes.io/name: finops-agent
+            app.kubernetes.io/part-of: finops-agent
+            app.kubernetes.io/component: agent
+        template: networkpolicy.yaml
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            app.kubernetes.io/instance: finops
+            app.kubernetes.io/name: finops-agent
+            app.kubernetes.io/part-of: finops-agent
+            app.kubernetes.io/component: agent
+        template: deployment.yaml
+
+  - it: allows only the HTTP port, from the configured peers
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+        - ipBlock:
+            cidr: 10.0.0.0/16
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - ports:
+                - port: 9003
+                  protocol: TCP
+              from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: monitoring
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: prometheus
+                - ipBlock:
+                    cidr: 10.0.0.0/16
+        template: networkpolicy.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 9003
+            protocol: TCP
+        template: deployment.yaml
+
+  - it: evaluates ingressFrom as a template
+    template: networkpolicy.yaml
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "{{ .Release.Namespace }}"
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[0].namespaceSelector.matchLabels
+          value:
+            kubernetes.io/metadata.name: agent-ns

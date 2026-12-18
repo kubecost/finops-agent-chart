@@ -133,6 +133,11 @@ spec:
             - name: NUMBER_OF_CONCURRENT_NODE_POLLERS
               value: {{ .Values.agent.nodes.concurrentPollers | quote }}
             {{- end }}
+            {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
+            # Token for direct kubelet requests only. Agent versions without support for it ignore this.
+            - name: CLOUDABILITY_KUBELET_TOKEN_FILE
+              value: {{ printf "%s/token" (include "finops-agent.kubeletStatsToken.mountPath" .) | quote }}
+            {{- end }}
             {{- with .Values.agent.collectorDataSource }}
             {{- if .enabled }}
             - name: COLLECTOR_DATA_SOURCE_ENABLED
@@ -425,6 +430,11 @@ spec:
               mountPath: /opt/gcp
               readOnly: true
             {{- end }}
+            {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
+            - name: kubelet-stats-token
+              mountPath: {{ include "finops-agent.kubeletStatsToken.mountPath" . | quote }}
+              readOnly: true
+            {{- end }}
             - name: metrics-config
               mountPath: /var/configs/metrics.json
               subPath: metrics.json
@@ -466,6 +476,16 @@ spec:
           secret:
             secretName: {{ include "finops-agent.cspPricingApiKeySecretName" . | trim }}
             defaultMode: 256
+        {{- end }}
+        {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
+        - name: kubelet-stats-token
+          secret:
+            secretName: {{ include "finops-agent.kubeletStatsToken.secretName" . }}
+            # 0644, as Kubernetes uses for the pod's own token, so the agent can read it without an fsGroup.
+            defaultMode: 420
+            items:
+              - key: token
+                path: token
         {{- end }}
         {{- if .Values.global.updateCaTrust.enabled }}
         - name: ca-certs-secret

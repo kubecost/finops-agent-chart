@@ -1,0 +1,234 @@
+suite: agent.nodes.kubeletStatsToken
+# deployment.yaml computes checksum annotations by including the secret templates, so they are
+# rendered too. kubelet-stats-token.yaml renders, in order: ServiceAccount, Secret, ClusterRole,
+# ClusterRoleBinding. Each test checks the kind at an index before asserting on it.
+templates:
+  - kubelet-stats-token.yaml
+  - deployment.yaml
+  - metrics-configs-secret.yaml
+  - csp-api-key-secret.yaml
+  - cloudability-secret.yaml
+release:
+  name: finops
+  namespace: agent-ns
+set:
+  global.clusterId: ci
+tests:
+  - it: creates nothing and sets no token file by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: kubelet-stats-token.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDABILITY_KUBELET_TOKEN_FILE
+          any: true
+        template: deployment.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: kubelet-stats-token
+          any: true
+        template: deployment.yaml
+
+  # An upgrade that reuses the values of a release made before this chart version has no kubeletStatsToken key.
+  - it: renders as by default when kubeletStatsToken is missing from the values
+    set:
+      agent.nodes.kubeletStatsToken: null
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: kubelet-stats-token.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDABILITY_KUBELET_TOKEN_FILE
+          any: true
+        template: deployment.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: kubelet-stats-token
+          any: true
+        template: deployment.yaml
+
+  - it: creates a ServiceAccount bound only to get on nodes/stats, with a token Secret
+    template: kubelet-stats-token.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 4
+      - isKind:
+          of: ServiceAccount
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: finops-finops-agent-kubelet-stats
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: agent-ns
+        documentIndex: 0
+      - equal:
+          path: automountServiceAccountToken
+          value: false
+        documentIndex: 0
+      - isKind:
+          of: Secret
+        documentIndex: 1
+      - equal:
+          path: type
+          value: kubernetes.io/service-account-token
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: finops-finops-agent-kubelet-stats-token
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations
+          value:
+            kubernetes.io/service-account.name: finops-finops-agent-kubelet-stats
+        documentIndex: 1
+      # The control plane fills in the token.
+      - notExists:
+          path: data
+        documentIndex: 1
+      - isKind:
+          of: ClusterRole
+        documentIndex: 2
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["nodes/stats"]
+              verbs: ["get"]
+        documentIndex: 2
+      - isKind:
+          of: ClusterRoleBinding
+        documentIndex: 3
+      - equal:
+          path: roleRef
+          value:
+            kind: ClusterRole
+            name: finops-finops-agent-kubelet-stats
+            apiGroup: rbac.authorization.k8s.io
+        documentIndex: 3
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: finops-finops-agent-kubelet-stats
+              namespace: agent-ns
+        documentIndex: 3
+
+  - it: mounts the token read-only and points CLOUDABILITY_KUBELET_TOKEN_FILE at it
+    template: deployment.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDABILITY_KUBELET_TOKEN_FILE
+            value: /var/run/secrets/finops-agent/kubelet-stats/token
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kubelet-stats-token
+            mountPath: /var/run/secrets/finops-agent/kubelet-stats
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kubelet-stats-token
+            secret:
+              secretName: finops-finops-agent-kubelet-stats-token
+              defaultMode: 420
+              items:
+                - key: token
+                  path: token
+      # The pod still runs as the agent's own ServiceAccount, which it needs for the API server.
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: finops-finops-agent
+
+  # Node stats are collected for Kubecost too, so the variable must not depend on Cloudability.
+  - it: sets the token file once when Cloudability is also enabled
+    template: deployment.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+      agent.cloudability.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDABILITY_KUBELET_TOKEN_FILE
+            value: /var/run/secrets/finops-agent/kubelet-stats/token
+          count: 1
+
+  - it: leaves cluster RBAC to the user when rbac.clusterRole.create is false
+    template: kubelet-stats-token.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+      rbac.clusterRole.create: false
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ServiceAccount
+        documentIndex: 0
+      - isKind:
+          of: Secret
+        documentIndex: 1
+
+  - it: leaves cluster RBAC to the user when rbac.create is false
+    template: kubelet-stats-token.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+      rbac.create: false
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ServiceAccount
+        documentIndex: 0
+      - isKind:
+          of: Secret
+        documentIndex: 1
+
+  - it: keeps the name suffixes when the fullname is 63 characters
+    template: kubelet-stats-token.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-kubelet-stats
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-kubelet-stats-token
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations["kubernetes.io/service-account.name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-kubelet-stats
+        documentIndex: 1
+
+  - it: adds commonAnnotations to the Secret without replacing the ServiceAccount annotation
+    template: kubelet-stats-token.yaml
+    set:
+      agent.nodes.kubeletStatsToken.enabled: true
+      commonAnnotations:
+        team: finops
+        kubernetes.io/service-account.name: something-else
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            team: finops
+            kubernetes.io/service-account.name: finops-finops-agent-kubelet-stats
+        documentIndex: 1

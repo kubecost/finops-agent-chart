@@ -32,6 +32,27 @@ tests:
           any: true
         template: deployment.yaml
 
+  # An upgrade that reuses the values of a release made before this chart version has no kubeletStatsToken key.
+  - it: renders as by default when kubeletStatsToken is missing from the values
+    set:
+      agent.nodes.kubeletStatsToken: null
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: kubelet-stats-token.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDABILITY_KUBELET_TOKEN_FILE
+          any: true
+        template: deployment.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: kubelet-stats-token
+          any: true
+        template: deployment.yaml
+
   - it: creates a ServiceAccount bound only to get on nodes/stats, with a token Secret
     template: kubelet-stats-token.yaml
     set:

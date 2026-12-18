@@ -9,7 +9,7 @@ its own ServiceAccount token (agent.nodes.kubeletStatsToken). The agent mounts i
 see deployment.yaml. The ClusterRole and ClusterRoleBinding follow rbac.create and rbac.clusterRole.create
 like the rest of the chart's RBAC.
 */}}
-{{- if .Values.agent.nodes.kubeletStatsToken.enabled }}
+{{- if include "finops-agent.kubeletStatsToken.enabled" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

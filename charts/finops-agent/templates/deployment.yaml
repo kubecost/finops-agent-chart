@@ -133,7 +133,7 @@ spec:
             - name: NUMBER_OF_CONCURRENT_NODE_POLLERS
               value: {{ .Values.agent.nodes.concurrentPollers | quote }}
             {{- end }}
-            {{- if .Values.agent.nodes.kubeletStatsToken.enabled }}
+            {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
             # Token for direct kubelet requests only. Agent versions without support for it ignore this.
             - name: CLOUDABILITY_KUBELET_TOKEN_FILE
               value: {{ printf "%s/token" (include "finops-agent.kubeletStatsToken.mountPath" .) | quote }}
@@ -430,7 +430,7 @@ spec:
               mountPath: /opt/gcp
               readOnly: true
             {{- end }}
-            {{- if .Values.agent.nodes.kubeletStatsToken.enabled }}
+            {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
             - name: kubelet-stats-token
               mountPath: {{ include "finops-agent.kubeletStatsToken.mountPath" . | quote }}
               readOnly: true
@@ -477,7 +477,7 @@ spec:
             secretName: {{ include "finops-agent.cspPricingApiKeySecretName" . | trim }}
             defaultMode: 256
         {{- end }}
-        {{- if .Values.agent.nodes.kubeletStatsToken.enabled }}
+        {{- if include "finops-agent.kubeletStatsToken.enabled" . }}
         - name: kubelet-stats-token
           secret:
             secretName: {{ include "finops-agent.kubeletStatsToken.secretName" . }}

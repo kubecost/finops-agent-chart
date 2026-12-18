@@ -163,6 +163,46 @@ The chart can deploy `ServiceMonitor` objects for integration with Prometheus Op
 no matches for kind "ServiceMonitor" in version "monitoring.coreos.com/v1"
 ```
 
+### Metrics configuration resource
+
+By default, the chart creates a Secret named `<release-name>-metrics-config` containing `metrics.json` from `metrics.configs` and mounts it read-only at `/var/configs/metrics.json`. To use a resource managed outside Helm, set exactly one of `metrics.existingConfigMap` or `metrics.existingSecret`. The selected resource must be in the same namespace as the Deployment and contain a `metrics.json` key.
+
+Example ConfigMap:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: external-metrics-config
+  namespace: finops-test
+data:
+  metrics.json: '{"disabledMetrics":[]}'
+```
+
+Example Secret:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: external-metrics-secret
+  namespace: finops-test
+type: Opaque
+stringData:
+  metrics.json: '{"disabledMetrics":[]}'
+```
+
+Use the ConfigMap or Secret by setting the matching value. For example:
+
+```sh
+helm install finops-agent ./charts/finops-agent \
+  --namespace finops-test \
+  --set global.clusterId=homelab \
+  --set metrics.existingConfigMap=external-metrics-config
+```
+
+For a Secret, use `--set metrics.existingSecret=external-metrics-secret` instead. Do not set both values. When either is set, the chart does not create its metrics configuration Secret. On an upgrade from the default mode, Helm removes the chart-managed `<release-name>-metrics-config` Secret because it is no longer in the release manifest. Use an external Secret with a different name; pointing `metrics.existingSecret` at that generated Secret during the transition would leave the Deployment referencing a Secret Helm removes. External resources are not managed or removed by this chart. The file is mounted using `subPath`; Kubernetes will not refresh that mounted file when the external resource changes. Restart the Deployment after updating its contents, for example with `kubectl rollout restart deployment -n <namespace> -l app.kubernetes.io/instance=<release-name>`.
+
 ### Adding extra environment variables
 
 In case you want to add extra environment variables, you can use the `extraEnvVars` property.
@@ -386,6 +426,8 @@ The liveness probe (`livenessProbe.enabled`, on by default) calls the agent's `/
 | Name                                       | Description                                                                                            | Value   |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------- |
 | `metrics.enabled`                          | Enable the export of Prometheus metrics                                                                | `false` |
+| `metrics.existingConfigMap`                | Name of an existing ConfigMap containing `metrics.json`; mutually exclusive with `metrics.existingSecret` | `""` |
+| `metrics.existingSecret`                   | Name of an existing Secret containing `metrics.json`; mutually exclusive with `metrics.existingConfigMap` | `""` |
 | `metrics.serviceMonitor.enabled`           | if `true`, creates a Prometheus Operator ServiceMonitor (also requires `metrics.enabled` to be `true`) | `false` |
 | `metrics.serviceMonitor.namespace`         | Namespace in which Prometheus is running                                                               | `""`    |
 | `metrics.serviceMonitor.labels`            | Additional labels that can be used so ServiceMonitor will be discovered by Prometheus                  | `{}`    |

@@ -1,0 +1,141 @@
+suite: rbac external node labels
+# rbac.yaml renders its documents in this order: Role, RoleBinding (release namespace),
+# ClusterRole, ClusterRoleBinding, then the external node labels Role and RoleBinding.
+# Each test checks the kind at an index before asserting on it.
+templates:
+  - rbac.yaml
+release:
+  name: finops
+  namespace: agent-ns
+set:
+  global.clusterId: ci
+tests:
+  - it: grants no ConfigMap access outside the release namespace by default
+    asserts:
+      - hasDocuments:
+          count: 4
+      - isKind:
+          of: ClusterRole
+        documentIndex: 2
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["configmaps"]
+            verbs: ["get", "list", "watch"]
+        documentIndex: 2
+
+  - it: reads a ConfigMap in another namespace through a Role in that namespace, not the ClusterRole
+    set:
+      external.nodeLabels.configMapName: labels
+      external.nodeLabels.namespace: labels-ns
+    asserts:
+      - hasDocuments:
+          count: 6
+      - isKind:
+          of: ClusterRole
+        documentIndex: 2
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["configmaps"]
+            verbs: ["get", "list", "watch"]
+        documentIndex: 2
+      - isKind:
+          of: Role
+        documentIndex: 4
+      - equal:
+          path: metadata.name
+          value: finops-finops-agent-external-node-labels
+        documentIndex: 4
+      - equal:
+          path: metadata.namespace
+          value: labels-ns
+        documentIndex: 4
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              verbs: ["get", "list", "watch"]
+        documentIndex: 4
+      - isKind:
+          of: RoleBinding
+        documentIndex: 5
+      - equal:
+          path: metadata.namespace
+          value: labels-ns
+        documentIndex: 5
+      - equal:
+          path: roleRef
+          value:
+            kind: Role
+            name: finops-finops-agent-external-node-labels
+            apiGroup: rbac.authorization.k8s.io
+        documentIndex: 5
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: finops-finops-agent
+              namespace: agent-ns
+        documentIndex: 5
+
+  - it: adds nothing when the ConfigMap is in the release namespace
+    set:
+      external.nodeLabels.configMapName: labels
+      external.nodeLabels.namespace: agent-ns
+    asserts:
+      # The release namespace Role already covers ConfigMaps.
+      - hasDocuments:
+          count: 4
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets", "configmaps"]
+            verbs: ["get", "list", "watch"]
+        documentIndex: 0
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["configmaps"]
+            verbs: ["get", "list", "watch"]
+        documentIndex: 2
+
+  - it: adds nothing when only configMapName is set
+    set:
+      external.nodeLabels.configMapName: labels
+    asserts:
+      - hasDocuments:
+          count: 4
+
+  # Installs that manage their own cluster RBAC must grant this access themselves,
+  # as they had to when it was part of the ClusterRole.
+  - it: creates no external node labels Role when rbac.clusterRole.create is false
+    set:
+      external.nodeLabels.configMapName: labels
+      external.nodeLabels.namespace: labels-ns
+      rbac.clusterRole.create: false
+    asserts:
+      - hasDocuments:
+          count: 2
+      - notEqual:
+          path: metadata.namespace
+          value: labels-ns
+        documentIndex: 0
+      - notEqual:
+          path: metadata.namespace
+          value: labels-ns
+        documentIndex: 1
+
+  - it: creates no RBAC objects when rbac.create is false
+    set:
+      external.nodeLabels.configMapName: labels
+      external.nodeLabels.namespace: labels-ns
+      rbac.create: false
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -1,0 +1,107 @@
+suite: metrics configuration resource
+templates:
+  - deployment.yaml
+  - metrics-configs-secret.yaml
+  - csp-api-key-secret.yaml
+set:
+  global.clusterId: ci
+tests:
+  - it: renders the default metrics Secret
+    template: metrics-configs-secret.yaml
+    asserts:
+      - equal:
+          path: kind
+          value: Secret
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-metrics-config
+      - exists:
+          path: 'data["metrics.json"]'
+
+  - it: uses the generated Secret and checksum by default
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: metrics-config
+            secret:
+              defaultMode: 420
+              secretName: RELEASE-NAME-metrics-config
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: metrics-config
+            mountPath: /var/configs/metrics.json
+            subPath: metrics.json
+            readOnly: true
+      - exists:
+          path: 'spec.template.metadata.annotations["checksum/metrics-config-secret"]'
+
+  - it: uses an existing ConfigMap and skips the generated Secret
+    template: deployment.yaml
+    set:
+      metrics.existingConfigMap: external-metrics-config
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: metrics-config
+            configMap:
+              name: external-metrics-config
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: metrics-config
+            mountPath: /var/configs/metrics.json
+            subPath: metrics.json
+            readOnly: true
+      - notExists:
+          path: 'spec.template.metadata.annotations["checksum/metrics-config-secret"]'
+
+  - it: does not render the generated Secret for an existing ConfigMap
+    template: metrics-configs-secret.yaml
+    set:
+      metrics.existingConfigMap: external-metrics-config
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: uses an existing Secret and skips the generated Secret
+    template: deployment.yaml
+    set:
+      metrics.existingSecret: external-metrics-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: metrics-config
+            secret:
+              defaultMode: 420
+              secretName: external-metrics-secret
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: metrics-config
+            mountPath: /var/configs/metrics.json
+            subPath: metrics.json
+            readOnly: true
+      - notExists:
+          path: 'spec.template.metadata.annotations["checksum/metrics-config-secret"]'
+
+  - it: does not render the generated Secret for an existing Secret
+    template: metrics-configs-secret.yaml
+    set:
+      metrics.existingSecret: external-metrics-secret
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects both external resource values
+    template: deployment.yaml
+    set:
+      metrics.existingConfigMap: external-metrics-config
+      metrics.existingSecret: external-metrics-secret
+    asserts:
+      - failedTemplate:
+          errorMessage: metrics.existingConfigMap and metrics.existingSecret cannot both be set

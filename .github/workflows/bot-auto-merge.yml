@@ -1,4 +1,4 @@
-name: Dependabot Auto-Merge
+name: Bot Auto-Merge
 
 on:
   pull_request:
@@ -9,12 +9,12 @@ permissions: {}
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: github.actor == 'dependabot[bot]' || github.actor == 'ibm-mend-app[bot]'
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - name: Enable auto-merge for Dependabot PRs
+      - name: Enable auto-merge
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

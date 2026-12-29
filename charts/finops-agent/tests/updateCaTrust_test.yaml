@@ -76,4 +76,3 @@ tests:
       - equal:
           path: spec.template.spec.initContainers[0].image
           value: my.mirror.io/ubi9/ubi-minimal:latest
-# trailing space 

@@ -600,6 +600,10 @@ metrics:
   ## @param metrics.enabled Enable the export of Prometheus metrics
   ##
   enabled: false
+  ## @param metrics.existingConfigMap Name of an existing ConfigMap containing metrics.json. Mutually exclusive with existingSecret.
+  ## @param metrics.existingSecret Name of an existing Secret containing metrics.json. Mutually exclusive with existingConfigMap.
+  existingConfigMap: ""
+  existingSecret: ""
   ## Prometheus Operator ServiceMonitor configuration
   ##
   serviceMonitor:
